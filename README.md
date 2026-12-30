@@ -1,11 +1,13 @@
 # Limit Order Book Engine
 
-A C++ limit order book with price-time priority matching. It receives orders over UDP, matches them, and publishes trades and new resting orders as 16-byte binary packets. A Python dashboard draws the market depth from that feed.
+A C++ limit order book with price-time priority matching. It receives orders over UDP, matches them, and publishes trades and new resting orders as 16-byte binary packets. A live web dashboard rebuilds the order book from that feed.
+
+**[Try the dashboard demo](https://blackstone070.github.io/HFT-Order-Book-Engine/)** (simulated orders, runs in your browser)
 
 ## How it works
 
 ```text
-Trader.cpp ──UDP 12347──► main.cpp ──► OrderBook ──UDP 12346──► Dashboard.py
+Trader.cpp ──UDP 12347──► main.cpp ──► OrderBook ──UDP 12346──► Dashboard.py ──► browser
 ```
 
 | Part | Design |
@@ -20,27 +22,37 @@ The engine prints the time taken by each match call.
 
 ## Run it
 
-Needs Windows (the networking uses Winsock), MinGW g++, and Python 3 with `matplotlib`.
+The engine needs Windows (its networking uses Winsock) and MinGW g++. The dashboard needs only Python 3.9 or newer.
 
 ```powershell
 g++ -std=c++17 -O3 main.cpp -o engine.exe -lws2_32
-g++ -std=c++17 -O3 Trader.cpp -o trader.exe -lws2_32
+python Dashboard.py --engine engine.exe
 ```
 
-Start each of these in its own terminal:
+Open http://localhost:8080 and press **Start test orders**, or send your own.
+
+To place orders from a terminal instead, build and run the trader:
 
 ```powershell
-python Dashboard.py
-.\engine.exe
+g++ -std=c++17 -O3 Trader.cpp -o trader.exe -lws2_32
 .\trader.exe
 ```
 
-In the trader terminal, enter `price quantity side`, where side is `1` for buy and `0` for sell. For example, `102 50 1` buys 50 at 102.
+Enter `price quantity side`, where side is `1` for buy and `0` for sell. For example, `102 50 1` buys 50 at 102.
+
+## Dashboard
+
+- Order book, market depth, trade prices and recent trades, updated up to five times a second
+- Match latency: median, 99th percentile and slowest, when started with `--engine`
+- Order entry and a random test flow, both sent through the real engine
+
+It listens only on your own computer. `python Dashboard.py --help` lists the port options, and `python test_dashboard.py` runs the tests.
 
 ## Limits
 
 - Cancellation finds the order in constant time on average, but removing it from its price level is linear in the orders at that price. Storing list iterators would fix this. Cancels are not yet available over the network.
 - Orders come from the pool, but price levels, list nodes and map entries still use the heap.
 - Match timing includes sending the UDP packets. There is no benchmark suite yet.
-- The dashboard adds resting orders but does not yet subtract matched volume.
+- The feed has no snapshot, so the dashboard must start before the first order to show the full book. It warns you if it missed any.
+- Order IDs must be 3 or higher, because the feed uses 1 and 2 to mark resting orders. Restarting `Trader.cpp` reuses its IDs.
 - `MarketWatcher.cpp` listens on port 12345, while the engine publishes on 12346.
