@@ -63,6 +63,10 @@ int main() {
             
             if (liveOrder->qty > 0) {
                 myBook.insertOrder(liveOrder);
+            } else {
+                // Fully filled: nothing rests in the book, so return the slot to the pool
+                liveOrder->~Order();
+                manager.deallocate(liveOrder);
             }
         }
     }
