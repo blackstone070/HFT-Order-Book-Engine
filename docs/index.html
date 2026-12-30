@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Order book dashboard</title>
+<meta name="description" content="Live order book, market depth and trades for a C++ matching engine.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{--bg:#000;--card:#0d0f0f;--line:#262a2a;--ink:#f2f4f3;--mut:#9da5a3;--buy:#3987e5;--sell:#e66767;--buyt:#8bbcf5;--sellt:#f3a0a0;--price:#ff9f43;
+color-scheme:dark;margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box;min-width:0}
+h1,h2{margin:0;font-weight:650;line-height:1.2}h1{font-size:20px}h2{font-size:15px}
+a{color:var(--buyt);text-underline-offset:3px}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--price);outline-offset:2px}
+.wrap{max-width:1500px;margin:auto;padding:14px 16px 24px}
+.mut{color:var(--mut)}.buy{color:var(--buyt)}.sell{color:var(--sellt)}
+header{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:12px}
+.state{display:flex;align-items:center;gap:8px;color:var(--mut)}.state i{width:9px;height:9px;border-radius:50%;background:var(--mut)}.state.on i{background:#4cc38a}.state.bad i{background:var(--sell)}
+header button{margin-left:auto;min-height:44px;padding:0 16px;border-radius:6px;background:none;border:1px solid #4a504f}header button:hover{border-color:var(--ink)}
+#note{display:none;border:1px solid var(--price);border-radius:6px;padding:9px 14px;margin-bottom:12px}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line);margin:0 0 12px}
+.kpi div{padding:9px 8px 9px 0}.kpi dt{font-size:13px;color:var(--mut)}.kpi dd{margin:0;font-size:clamp(18px,3vw,23px);font-weight:650;line-height:1.25;white-space:nowrap}
+.grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+.hd{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;margin-bottom:8px}.hd span{font-size:13px;color:var(--mut)}
+svg{display:block;width:100%;touch-action:pan-y}svg text{font-size:12.5px;fill:var(--mut)}
+.plot{position:relative}.tip{position:absolute;top:0;left:0;display:none;pointer-events:none;background:#1b1f1f;border:1px solid #4a504f;border-radius:6px;padding:6px 10px;font-size:13px;white-space:nowrap;z-index:2}
+table{width:100%;border-collapse:collapse}th{font-size:13px;font-weight:500;color:var(--mut);text-align:right;padding:0 8px 6px}td{text-align:right;padding:0 8px;height:27px}
+th:first-child,td:first-child{text-align:left}
+#lad td{position:relative}#lad tr.r{cursor:pointer}#lad tr.r:hover td{background:#1b1f1f}
+#lad .b{position:absolute;inset:2px 0 2px auto;border-radius:3px 0 0 3px;opacity:.38}#lad .bar{width:45%}#lad em{position:relative;font-style:normal}
+#lad .mid td{height:36px;text-align:center;border-block:1px solid var(--line);color:var(--mut);font-size:13px}
+.im{display:flex;height:10px;gap:2px;margin:12px 0 6px}.im i{display:block;transition:width .2s}.im i:first-child{background:var(--buy);border-radius:4px 0 0 4px}.im i:last-child{background:var(--sell);border-radius:0 4px 4px 0}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+.tape{max-height:372px;overflow-y:auto}.tape th{position:sticky;top:0;background:var(--card)}
+form{display:grid;grid-template-columns:1fr 1fr;gap:10px}label{font-size:13px;color:var(--mut)}
+form input{display:block;width:100%;min-height:44px;margin-top:4px;padding:0 12px;font-size:16px;color:var(--ink);background:#000;border:1px solid #4a504f;border-radius:6px}
+form button{min-height:46px;border:0;border-radius:6px;font-weight:650;color:#000}form .gb{background:#6eadf2}form .gs{background:#f08c8c}form button:hover{filter:brightness(1.12)}
+#msg{grid-column:1/-1;min-height:22px;font-size:14px;margin:0}
+.hist{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:5px 10px;font-size:13px;align-items:center}.hist b{display:block;height:15px;background:var(--price);border-radius:0 4px 4px 0;min-width:1px}
+.pc{display:flex;gap:26px;margin-bottom:10px}.pc strong{display:block;font-size:20px}
+code{background:#1b1f1f;border-radius:4px;padding:2px 6px;overflow-wrap:anywhere}
+footer{margin-top:14px;font-size:13px;color:var(--mut)}
+@media(min-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:1/-1}}
+@media(min-width:1120px){.kpi{grid-template-columns:repeat(8,minmax(0,1fr))}.grid{grid-template-columns:330px minmax(0,1fr) 330px;align-items:start}.wide{grid-column:auto}.col{display:grid;gap:12px}.g-lad{order:1}.g-mid{order:2}.g-side{order:3}}
+@media(max-width:1119px){.g-mid{display:contents}.g-side{display:grid;gap:12px;align-content:start}.g-side .wide{grid-column:auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Limit order book</h1><div class="state" id="state" role="status"><i></i><span>Starting</span></div><button type="button" id="flow">Start test orders</button></header>
+<div id="note" role="alert"></div>
+<dl class="kpi">
+<div><dt>Last price</dt><dd id="k-last">–</dd></div><div><dt>Best bid</dt><dd id="k-bid">–</dd></div><div><dt>Best ask</dt><dd id="k-ask">–</dd></div><div><dt>Spread</dt><dd id="k-spr">–</dd></div><div><dt>Trades</dt><dd id="k-n">0</dd></div><div><dt>Volume</dt><dd id="k-vol">0</dd></div><div><dt>Resting</dt><dd id="k-rest">0</dd></div><div><dt>Messages/s</dt><dd id="k-rate">0</dd></div>
+</dl>
+<main class="grid">
+<div class="col g-mid">
+<section class="wide"><div class="hd"><h2>Trade price</h2><span id="p-sub"></span></div><div class="plot"><svg id="price" height="250" role="img" aria-label="Price of recent trades, with traded quantity below"></svg><div class="tip"></div></div></section>
+<section class="wide"><div class="hd"><h2>Market depth</h2><span>Total quantity waiting at each price or better</span></div><div class="plot"><svg id="depth" height="250" role="img" aria-label="Cumulative buy and sell quantity by price"></svg><div class="tip"></div></div></section>
+</div>
+<section class="g-lad"><div class="hd"><h2>Order book</h2><span>Click a price to use it</span></div>
+<table><thead><tr><th>Price</th><th>Orders</th><th class="bar">Quantity</th></tr></thead><tbody id="lad"></tbody></table>
+<div class="im" aria-hidden="true"><i id="im-b" style="width:50%"></i><i id="im-s" style="width:50%"></i></div>
+<div class="ends"><span id="im-bt"></span><span id="im-st"></span></div></section>
+<div class="col g-side">
+<section><div class="hd"><h2>Send an order</h2></div>
+<form id="form" novalidate><label>Price<input id="o-price" inputmode="numeric" autocomplete="off" value="100"></label><label>Quantity<input id="o-qty" inputmode="numeric" autocomplete="off" value="50"></label>
+<button class="gb" type="submit" value="buy">Buy</button><button class="gs" type="submit" value="sell">Sell</button><p id="msg" role="status" class="mut"></p></form></section>
+<section><div class="hd"><h2>Recent trades</h2><span>Side that crossed the spread</span></div><div class="tape" tabindex="0" aria-label="Recent trades"><table><thead><tr><th>Side</th><th>Price</th><th>Quantity</th><th>Time</th></tr></thead><tbody id="tape"></tbody></table></div></section>
+<section class="wide"><div class="hd"><h2>Match latency</h2><span id="l-sub"></span></div><div id="lat"></div></section>
+</div>
+</main>
+<footer id="foot"></footer>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i),fmt=n=>n.toLocaleString('en-US'),SVG=(e,h)=>{e.innerHTML=h};
+const time=t=>new Date(t).toLocaleTimeString('en-GB');
+let S=null,send=null,setFlow=null;
+
+/* ---------- drawing ---------- */
+const ticks=(lo,hi,n)=>{const r=(hi-lo)/n||1,p=10**Math.floor(Math.log10(r)),s=Math.max(1,[1,2,5,10].map(k=>k*p).find(k=>k>=r)),o=[];for(let v=Math.ceil(lo/s)*s;v<=hi;v+=s)o.push(v);return o};
+const wait=(e,m)=>SVG(e,`<text x="50%" y="50%" text-anchor="middle">${m}</text>`);
+
+let pGeo=null,dGeo=null;
+const drawPrice=()=>{
+ const e=$('price'),W=e.clientWidth,H=250,T=S.trades.slice(-Math.max(60,Math.round(W/5)));pGeo=null;
+ $('p-sub').textContent=T.length?`Last ${T.length} trades`:'';
+ if(T.length<2)return wait(e,'The chart starts after two trades');
+ const l=44,r=54,pb=174,vt=190,vb=226,ps=T.map(t=>t[1]);let lo=Math.min(...ps),hi=Math.max(...ps);if(hi-lo<4){lo-=2;hi+=2}
+ const x=i=>l+i/(T.length-1)*(W-l-r),y=p=>pb-(p-lo)/(hi-lo)*(pb-14),mq=Math.max(...T.map(t=>t[2])),bw=Math.min(8,Math.max(1,(W-l-r)/T.length-2));
+ let h=ticks(lo,hi,4).map(v=>`<path d="M${l} ${y(v)}H${W-r}" stroke="#262a2a"/><text x="${l-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`).join('');
+ h+=T.map((t,i)=>`<rect x="${(x(i)-bw/2).toFixed(1)}" y="${(vb-t[2]/mq*(vb-vt)).toFixed(1)}" width="${bw.toFixed(1)}" height="${(t[2]/mq*(vb-vt)).toFixed(1)}" fill="#5d6664"/>`).join('');
+ h+=`<path d="M${l} ${vb}H${W-r}" stroke="#4a504f"/><text x="${l-8}" y="${vb-3}" text-anchor="end">Qty</text>`;
+ h+=`<path d="${T.map((t,i)=>(i?`H${x(i).toFixed(1)}V`:`M${x(0)} `)+y(t[1]).toFixed(1)).join('')}" fill="none" stroke="#ff9f43" stroke-width="2" stroke-linejoin="round"/>`;
+ const z=T[T.length-1];h+=`<circle cx="${x(T.length-1)}" cy="${y(z[1])}" r="4.5" fill="#ff9f43" stroke="#0d0f0f" stroke-width="2"/><text x="${W-r+10}" y="${y(z[1])+5}" style="fill:#f2f4f3;font-size:15px;font-weight:650">${z[1]}</text>`;
+ h+=`<text x="${l}" y="${H-5}">${time(T[0][0])}</text><text x="${W-r}" y="${H-5}" text-anchor="end">${time(z[0])}</text><path class="cx" d="M0 0V${vb}" stroke="#9da5a3" visibility="hidden"/>`;
+ SVG(e,h);pGeo={at:px=>{const i=Math.min(T.length-1,Math.max(0,Math.round((px-l)/(W-l-r)*(T.length-1)))),t=T[i];return[x(i),`${t[1]} × ${t[2]}<br><span class="mut">${t[3]?(t[3]==='buy'?'Buyer':'Seller')+' crossed, ':''}${time(t[0])}</span>`]}};
+};
+const drawDepth=()=>{
+ const e=$('depth'),W=e.clientWidth,H=250;dGeo=null;
+ const B=S.bids,A=S.asks;if(!B.length&&!A.length)return wait(e,'No resting orders yet');
+ const mid=B.length&&A.length?(B[0][0]+A[0][0])/2:(B[0]||A[0])[0];
+ const reach=Math.max(5,Math.min(25,Math.max(B.length?mid-B[Math.min(14,B.length-1)][0]:0,A.length?A[Math.min(14,A.length-1)][0]-mid:0)));
+ const lo=Math.max(0,mid-reach),hi=mid+reach,cum=(L,ok)=>{let s=0;return L.filter(ok).map(r=>[r[0],s+=r[1]])},cb=cum(B,r=>r[0]>lo),ca=cum(A,r=>r[0]<hi);
+ const top=Math.max(1,...cb.map(c=>c[1]),...ca.map(c=>c[1]))*1.08,l=50,r=12,b=222,x=p=>l+(p-lo)/(hi-lo)*(W-l-r),y=q=>b-q/top*(b-26);
+ const step=(C,end)=>C.length?`M${x(C[0][0]).toFixed(1)} ${b}`+C.map(c=>`H${x(c[0]).toFixed(1)}V${y(c[1]).toFixed(1)}`).join('')+`H${x(end).toFixed(1)}`:'';
+ let h=ticks(0,top,4).map(v=>`<path d="M${l} ${y(v)}H${W-r}" stroke="#262a2a"/><text x="${l-8}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join('');
+ h+=ticks(lo,hi,Math.max(3,W/90)).map(v=>`<text x="${x(v)}" y="${H-8}" text-anchor="middle">${v}</text>`).join('');
+ [[cb,lo,'#3987e5'],[ca,hi,'#e66767']].forEach(([C,end,c])=>{const p=step(C,end);if(p)h+=`<path d="${p}V${b}Z" fill="${c}" opacity=".22"/><path d="${p}" fill="none" stroke="${c}" stroke-width="2"/>`});
+ h+=`<path d="M${l} ${b}H${W-r}" stroke="#4a504f"/><text x="${l+8}" y="16" style="fill:#8bbcf5">Buyers</text><text x="${W-r-4}" y="16" text-anchor="end" style="fill:#f3a0a0">Sellers</text><path class="cx" d="M0 22V${b}" stroke="#9da5a3" visibility="hidden"/>`;
+ SVG(e,h);dGeo={at:px=>{const p=Math.round(lo+(px-l)/(W-l-r)*(hi-lo)),bid=B.length&&p<=B[0][0],ask=A.length&&p>=A[0][0];if(p<lo||p>hi)return null;
+  const q=(bid?B.filter(r=>r[0]>=p):ask?A.filter(r=>r[0]<=p):[]).reduce((s,r)=>s+r[1],0);return[x(p),bid?`${fmt(q)} to buy at ${p} or higher`:ask?`${fmt(q)} to sell at ${p} or lower`:`${p}: inside the spread`]}};
+};
+const hover=(id,geo)=>{const e=$(id),tip=e.nextElementSibling;let px=null;
+ const show=()=>{const g=geo(),o=px!==null&&g?g.at(px):null,c=e.querySelector('.cx');tip.style.display=o?'block':'none';if(!c)return;c.setAttribute('visibility',o?'visible':'hidden');if(!o)return;c.setAttribute('transform',`translate(${o[0]} 0)`);tip.innerHTML=o[1];const w=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(e.clientWidth-w,o[0]+(o[0]>e.clientWidth/2?-w-12:12)))+'px';tip.style.top='26px'};
+ e.addEventListener('pointermove',v=>{px=v.clientX-e.getBoundingClientRect().left;show()});e.addEventListener('pointerleave',()=>{px=null;show()});return show};
+const hp=hover('price',()=>pGeo),hd=hover('depth',()=>dGeo);
+
+const ROWS=9;
+const drawBook=()=>{
+ const A=S.asks.slice(0,ROWS),B=S.bids.slice(0,ROWS),m=Math.max(1,...A.map(r=>r[1]),...B.map(r=>r[1]));
+ const row=(r,c)=>r?`<tr class="r" data-p="${r[0]}"><td class="${c}">${r[0]}</td><td class="mut">${r[2]}</td><td><i class="b" style="width:${r[1]/m*100}%;background:var(--${c})"></i><em>${fmt(r[1])}</em></td></tr>`:'<tr><td></td><td></td><td></td></tr>';
+ const pad=L=>Array.from({length:ROWS},(_,i)=>L[i]),b=S.bids[0],a=S.asks[0];
+ $('lad').innerHTML=pad(A).reverse().map(r=>row(r,'sell')).join('')+`<tr class="mid"><td colspan="3">${a&&b?`Sellers above, buyers below. Spread ${a[0]-b[0]}`:'Waiting for orders on both sides'}</td></tr>`+pad(B).map(r=>row(r,'buy')).join('');
+ const sum=L=>L.slice(0,5).reduce((s,r)=>s+r[1],0),qb=sum(S.bids),qa=sum(S.asks),k=qb+qa?qb/(qb+qa)*100:50;
+ $('im-b').style.width=k+'%';$('im-s').style.width=100-k+'%';$('im-bt').textContent=qb+qa?`${Math.round(k)}% buyers`:'';$('im-st').textContent=qb+qa?`${100-Math.round(k)}% sellers, best 5 prices`:'';
+};
+const ns=v=>v<1000?v+' ns':v<1e6?(v/1000).toFixed(v<1e4?1:0)+' µs':(v/1e6).toFixed(1)+' ms';
+const drawLat=()=>{
+ const L=S.latency;$('l-sub').textContent=L?`${fmt(L.n)} orders`:'';
+ if(!L){const h=S.mode==='sim'?'The browser demo has no C++ engine to time. Run the project on your computer to measure it.':S.engine?'Waiting for the first order.':'Start the engine from the dashboard to measure this:<br><code>python Dashboard.py --engine engine.exe</code>';if($('lat').dataset.h!==h){$('lat').innerHTML=`<p class="mut" style="margin:0">${h}</p>`;$('lat').dataset.h=h}return}
+ $('lat').dataset.h='';const n=['under 1 µs','1–2 µs','2–5 µs','5–10 µs','10–20 µs','20–50 µs','50–100 µs','over 100 µs'],m=Math.max(1,...L.bins);
+ $('lat').innerHTML=`<div class="pc"><span><strong>${ns(L.p50)}</strong><span class="mut">median</span></span><span><strong>${ns(L.p99)}</strong><span class="mut">99th percentile</span></span><span><strong>${ns(L.max)}</strong><span class="mut">slowest</span></span></div><div class="hist">${L.bins.map((c,i)=>`<span class="mut">${n[i]}</span><b style="width:${c/m*100}%"></b><span>${fmt(c)}</span>`).join('')}</div><p class="mut" style="margin:10px 0 0;font-size:13px">Time inside the match step, including sending its trade messages.</p>`;
+};
+const draw=()=>{
+ if(!S)return;const b=S.bids[0],a=S.asks[0],z=S.trades[S.trades.length-1];
+ $('k-last').textContent=z?z[1]:'–';$('k-bid').textContent=b?b[0]:'–';$('k-ask').textContent=a?a[0]:'–';$('k-spr').textContent=a&&b?a[0]-b[0]:'–';
+ $('k-n').textContent=fmt(S.count);$('k-vol').textContent=fmt(S.volume);$('k-rest').textContent=fmt(S.resting);$('k-rate').textContent=S.rate;
+ $('flow').textContent=S.flow?'Stop test orders':'Start test orders';
+ $('tape').innerHTML=S.trades.slice(-60).reverse().map(t=>`<tr><td class="${t[3]||'mut'}">${t[3]==='buy'?'▲ Buy':t[3]==='sell'?'▼ Sell':'Unknown'}</td><td>${t[1]}</td><td>${t[2]}</td><td class="mut">${time(t[0])}</td></tr>`).join('')||'<tr><td colspan="4" class="mut">No trades yet</td></tr>';
+ const w=S.unmatched>0;$('note').style.display=w?'block':'none';if(w)$('note').textContent=`${fmt(S.unmatched)} trades hit orders placed before this dashboard started, so the book below may be incomplete. Restart the engine and dashboard together to fix it.`;
+ drawBook();drawPrice();drawDepth();drawLat();hp();hd();
+};
+const status=(c,t)=>{$('state').className='state '+c;$('state').lastElementChild.textContent=t};
+
+/* ---------- controls ---------- */
+$('lad').addEventListener('click',e=>{const r=e.target.closest('.r');if(r)$('o-price').value=r.dataset.p});
+$('flow').addEventListener('click',()=>S&&setFlow(!S.flow));
+$('form').addEventListener('submit',async e=>{
+ e.preventDefault();const side=(e.submitter&&e.submitter.value)||'buy',p=+$('o-price').value,q=+$('o-qty').value,m=$('msg');
+ if(![p,q].every(n=>Number.isInteger(n)&&n>=1&&n<=1e6)){m.className='sell';m.textContent='Use whole numbers from 1 to 1,000,000.';return}
+ if(!send)return;try{const id=await send(p,q,side);m.className='mut';m.textContent=`Sent order ${id}: ${side} ${q} at ${p}`}catch(x){m.className='sell';m.textContent=x.message}
+});
+const ro=new ResizeObserver(()=>draw());ro.observe(document.querySelector('.wrap'));
+
+/* ---------- live engine ---------- */
+const live=first=>{
+ const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).catch(()=>{throw new Error('The dashboard program is not running.')}),j=await r.json();if(!r.ok)throw new Error(j.error);return j};
+ send=async(price,qty,side)=>(await post('/api/order',{price,qty,side})).id;setFlow=on=>post('/api/flow',{on}).catch(()=>{});
+ const take=s=>{S=s;status(s.messages?'on':'',s.messages?'Connected to engine':'Waiting for the engine');draw()};take(first);
+ const es=new EventSource('/api/stream');es.onmessage=e=>take(JSON.parse(e.data));es.onerror=()=>status('bad','Dashboard program stopped. Reconnecting');
+ $('foot').textContent='Built from the packets the C++ engine sends. Test orders are random and go through the real engine.';
+};
+
+/* ---------- browser demo: same matching rules as the C++ engine ---------- */
+const demo=()=>{
+ const book={buy:new Map(),sell:new Map()},M={mode:'sim',flow:true,trades:[],count:0,volume:0,messages:0,resting:0,unmatched:0,latency:null};let id=1000000,fair=100,seen=[];
+ const best=s=>{const k=[...book[s].keys()];return k.length?(s==='buy'?Math.max(...k):Math.min(...k)):null};
+ const place=(price,qty,side,t)=>{
+  const me=id++,other=side==='buy'?'sell':'buy',tell=()=>{M.messages++;seen.push(t)};
+  while(qty>0){const p=best(other);if(p===null||(side==='buy'?price<p:price>p))break;const L=book[other].get(p);
+   while(L.length&&qty>0){const o=L[0],n=Math.min(qty,o[1]);qty-=n;o[1]-=n;M.count++;M.volume+=n;tell();M.trades.push([t,p,n,side,side==='buy'?me:o[0],side==='buy'?o[0]:me]);if(!o[1]){L.shift();M.resting--}}
+   if(!L.length)book[other].delete(p)}
+  if(qty>0){if(!book[side].has(price))book[side].set(price,[]);book[side].get(price).push([me,qty]);M.resting++;tell()}
+  if(M.trades.length>400)M.trades.splice(0,M.trades.length-400);return me};
+ const rnd=n=>Math.floor(Math.random()*n),flow=t=>{
+  const b=best('buy'),a=best('sell');if(b&&a)fair+=Math.sign(b+a-2*fair);fair=Math.max(20,fair+[-1,0,0,0,0,0,1][rnd(7)]);
+  const side=Math.random()<.5?'buy':'sell',g=side==='buy'?1:-1,to=side==='buy'?a:b;
+  if(to&&Math.random()<.45)place(Math.max(1,to+g*rnd(2)),10+rnd(111),side,t);else place(Math.max(1,fair-g*(1+Math.floor(-Math.log(1-Math.random())/.3))),10+rnd(81),side,t)};
+ const now=Date.now();for(let i=500;i;i--)flow(now-i*130);
+ const snap=()=>{const t=Date.now();seen=seen.filter(x=>x>t-5000);const L=(s,d)=>[...book[s]].sort((x,y)=>d*(x[0]-y[0])).slice(0,40).map(([p,o])=>[p,o.reduce((k,x)=>k+x[1],0),o.length]);S={...M,bids:L('buy',-1),asks:L('sell',1),rate:Math.round(seen.length/5*10)/10};draw()};
+ send=async(p,q,s)=>{const k=place(p,q,s,Date.now());snap();return k};setFlow=on=>{M.flow=on;snap()};
+ status('on','Simulated market, no engine connected');snap();setInterval(()=>{if(document.hidden)return;if(M.flow){const n=rnd(4);for(let i=0;i<n;i++)flow(Date.now())}snap()},250);
+ $('foot').innerHTML='This demo runs in your browser with made-up orders, using the same price and time priority as the C++ engine. <a href="https://github.com/blackstone070/HFT-Order-Book-Engine">See the code</a>';
+};
+fetch('api/state').then(r=>r.ok?r.json():null).then(s=>s&&s.mode==='live'?live(s):demo()).catch(demo);
+}
+</script>
+</body>
+</html>
