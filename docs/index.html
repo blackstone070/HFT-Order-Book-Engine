@@ -132,7 +132,7 @@ const drawBook=()=>{
 const ns=v=>v<1000?v+' ns':v<1e6?(v/1000).toFixed(v<1e4?1:0)+' µs':(v/1e6).toFixed(1)+' ms';
 const drawLat=()=>{
  const L=S.latency;$('l-sub').textContent=L?`${fmt(L.n)} orders`:'';
- if(!L){const h=S.mode==='sim'?'The browser demo has no C++ engine to time. Run the project on your computer to measure it.':S.engine?'Waiting for the first order.':'Start the engine from the dashboard to measure this:<br><code>python Dashboard.py --engine engine.exe</code>';if($('lat').dataset.h!==h){$('lat').innerHTML=`<p class="mut" style="margin:0">${h}</p>`;$('lat').dataset.h=h}return}
+ if(!L){const h=S.mode==='web'?'Browser clocks are too coarse to time one match. Run the engine on your computer to measure it.':S.engine?'Waiting for the first order.':'Start the engine from the dashboard to measure this:<br><code>python Dashboard.py --engine engine.exe</code>';if($('lat').dataset.h!==h){$('lat').innerHTML=`<p class="mut" style="margin:0">${h}</p>`;$('lat').dataset.h=h}return}
  $('lat').dataset.h='';const n=['under 1 µs','1–2 µs','2–5 µs','5–10 µs','10–20 µs','20–50 µs','50–100 µs','over 100 µs'],m=Math.max(1,...L.bins);
  $('lat').innerHTML=`<div class="pc"><span><strong>${ns(L.p50)}</strong><span class="mut">median</span></span><span><strong>${ns(L.p99)}</strong><span class="mut">99th percentile</span></span><span><strong>${ns(L.max)}</strong><span class="mut">slowest</span></span></div><div class="hist">${L.bins.map((c,i)=>`<span class="mut">${n[i]}</span><b style="width:${c/m*100}%"></b><span>${fmt(c)}</span>`).join('')}</div><p class="mut" style="margin:10px 0 0;font-size:13px">Time inside the match step, including sending its trade messages.</p>`;
 };
@@ -166,28 +166,35 @@ const live=first=>{
  $('foot').textContent='Built from the packets the C++ engine sends. Test orders are random and go through the real engine.';
 };
 
-/* ---------- browser demo: same matching rules as the C++ engine ---------- */
-const demo=()=>{
- const book={buy:new Map(),sell:new Map()},M={mode:'sim',flow:true,trades:[],count:0,volume:0,messages:0,resting:0,unmatched:0,latency:null};let id=1000000,fair=100,seen=[];
- const best=s=>{const k=[...book[s].keys()];return k.length?(s==='buy'?Math.max(...k):Math.min(...k)):null};
+/* ---------- online demo: the C++ engine, compiled to WebAssembly ---------- */
+const demo=async()=>{
+ status('','Loading the C++ engine');
+ const {loadEngine}=await import('./engine.mjs'),file=await fetch('engine.wasm');if(!file.ok)throw new Error('engine.wasm is missing');
+ const engine=await loadEngine(await file.arrayBuffer());
+ /* Rebuild the book from the engine's packets, as Dashboard.py does */
+ const orders=new Map(),levels={buy:new Map(),sell:new Map()},M={mode:'web',flow:true,trades:[],count:0,volume:0,messages:0,unmatched:0,latency:null};let id=1000000,fair=100,seen=[];
+ const change=(side,price,qty,n)=>{const L=levels[side],l=L.get(price)||[0,0];l[0]+=qty;l[1]+=n;l[1]?L.set(price,l):L.delete(price)};
  const place=(price,qty,side,t)=>{
-  const me=id++,other=side==='buy'?'sell':'buy',tell=()=>{M.messages++;seen.push(t)};
-  while(qty>0){const p=best(other);if(p===null||(side==='buy'?price<p:price>p))break;const L=book[other].get(p);
-   while(L.length&&qty>0){const o=L[0],n=Math.min(qty,o[1]);qty-=n;o[1]-=n;M.count++;M.volume+=n;tell();M.trades.push([t,p,n,side,side==='buy'?me:o[0],side==='buy'?o[0]:me]);if(!o[1]){L.shift();M.resting--}}
-   if(!L.length)book[other].delete(p)}
-  if(qty>0){if(!book[side].has(price))book[side].set(price,[]);book[side].get(price).push([me,qty]);M.resting++;tell()}
+  const me=id++;
+  for(const [buyer,seller,p,q] of engine.place(me,price,qty,side==='buy')){
+   M.messages++;seen.push(t);
+   if(seller===1||seller===2){const s=seller===1?'buy':'sell';orders.set(buyer,[s,p,q]);change(s,p,q,1);continue}
+   const rest=buyer===me?seller:buyer,o=orders.get(rest);o[2]-=q;change(o[0],p,-q,o[2]?0:-1);if(!o[2])orders.delete(rest);
+   M.count++;M.volume+=q;M.trades.push([t,p,q,side,buyer,seller])}
   if(M.trades.length>400)M.trades.splice(0,M.trades.length-400);return me};
+ const best=s=>{const k=[...levels[s].keys()];return k.length?(s==='buy'?Math.max(...k):Math.min(...k)):null};
  const rnd=n=>Math.floor(Math.random()*n),flow=t=>{
   const b=best('buy'),a=best('sell');if(b&&a)fair+=Math.sign(b+a-2*fair);fair=Math.max(20,fair+[-1,0,0,0,0,0,1][rnd(7)]);
   const side=Math.random()<.5?'buy':'sell',g=side==='buy'?1:-1,to=side==='buy'?a:b;
   if(to&&Math.random()<.45)place(Math.max(1,to+g*rnd(2)),10+rnd(111),side,t);else place(Math.max(1,fair-g*(1+Math.floor(-Math.log(1-Math.random())/.3))),10+rnd(81),side,t)};
  const now=Date.now();for(let i=500;i;i--)flow(now-i*130);
- const snap=()=>{const t=Date.now();seen=seen.filter(x=>x>t-5000);const L=(s,d)=>[...book[s]].sort((x,y)=>d*(x[0]-y[0])).slice(0,40).map(([p,o])=>[p,o.reduce((k,x)=>k+x[1],0),o.length]);S={...M,bids:L('buy',-1),asks:L('sell',1),rate:Math.round(seen.length/5*10)/10};draw()};
+ const snap=()=>{const t=Date.now();seen=seen.filter(x=>x>t-5000);const L=(s,d)=>[...levels[s]].sort((x,y)=>d*(x[0]-y[0])).slice(0,40).map(([p,l])=>[p,...l]);S={...M,resting:orders.size,bids:L('buy',-1),asks:L('sell',1),rate:Math.round(seen.length/5*10)/10};draw()};
  send=async(p,q,s)=>{const k=place(p,q,s,Date.now());snap();return k};setFlow=on=>{M.flow=on;snap()};
- status('on','Simulated market, no engine connected');snap();setInterval(()=>{if(document.hidden)return;if(M.flow){const n=rnd(4);for(let i=0;i<n;i++)flow(Date.now())}snap()},250);
- $('foot').innerHTML='This demo runs in your browser with made-up orders, using the same price and time priority as the C++ engine. <a href="https://github.com/blackstone070/HFT-Order-Book-Engine">See the code</a>';
+ status('on','C++ engine running in your browser');snap();setInterval(()=>{if(document.hidden)return;if(M.flow){const n=rnd(4);for(let i=0;i<n;i++)flow(Date.now())}snap()},250);
+ $('foot').innerHTML='Orders are made up, not market data. They are matched by the C++ order book engine, compiled to WebAssembly. <a href="https://github.com/blackstone070/HFT-Order-Book-Engine">See the code</a>';
 };
-fetch('api/state').then(r=>r.ok?r.json():null).then(s=>s&&s.mode==='live'?live(s):demo()).catch(demo);
+const failed=e=>{console.error(e);status('bad','The C++ engine could not load. Reload the page to try again.')};
+fetch('api/state').then(r=>r.ok?r.json():null).catch(()=>null).then(s=>s&&s.mode==='live'?live(s):demo().catch(failed));
 }
 </script>
 </body>
