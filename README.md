@@ -1,33 +1,46 @@
-* High-Frequency Trading (HFT) Matching Engine
-Low-Latency C++ Exchange Core with Real-Time Binary UDP Broadcasting
-* Project Overview
-This project is a high-performance Limit Order Book (LOB) designed for sub-microsecond price discovery. It simulates the core infrastructure of modern financial exchanges (like NASDAQ or NYSE), focusing on ultra-low latency, deterministic memory management, and high-throughput binary networking.
- Performance Metrics
-Matching Latency: < 500 Nanoseconds (Optimized with -O3 and inline functions).
-Order Cancellation: O(1) Time Complexity via pointer-based Hash Map lookup.
-Memory Efficiency: Zero Heap Allocations during the "Hot Path" (Matching Loop).
-* Technical Pillars (The "Placement" Highlights)
-1. Custom Freelist Memory Pool
-Standard new/delete operators involve expensive Operating System (OS) syscalls that cause "Latency Jitter." This system uses a pre-allocated memory pool to manage Order objects, ensuring deterministic execution time during high-volatility bursts.
-2. Binary UDP Wire Protocol
-JSON or HTTP is too slow for HFT. I implemented a Binary Overlay Protocol over UDP. By broadcasting raw 16-byte C++ structs (TradePacket), the system achieves the theoretical minimum network overhead and eliminates parsing delays.
-3. Data Structure Architecture
-Price Levels: std::map (Red-Black Tree) ensures 
- price sorting for discovery.
-Time Priority: std::list ensures strict FIFO (First-In, First-Out) execution at each price.
-Instant Access: std::unordered_map stores pointers to active orders for instant 
- cancellation.
-* Visual Market Depth (Python Dashboard)
-The system includes a Real-Time Dashboard that consumes the binary UDP stream and visualizes market liquidity:
-Green Bars: Bids (Buying Interest).
-Red Bars: Asks (Selling Interest).
-Market Spread: Visualizes the gap between the highest buyer and lowest seller.
-* Tech Stack
-Core: C++20 (Optimized for speed and cache-friendliness)
-Networking: Winsock2 (UDP/IP Binary Sockets)
-Visualization: Python 3.x (Matplotlib / Struct Unpacking)
-Profiling: std::chrono (High-Resolution Hardware Clock)
-* How to Run
-Compile the Engine: g++ main.cpp -o engine.exe -lws2_32 -O3
-Start Dashboard: python Dashboard.py
-Launch Engine: ./engine.exe
+# Limit Order Book Engine
+
+A C++ limit order book with price-time priority matching. It receives orders over UDP, matches them, and publishes trades and new resting orders as 16-byte binary packets. A Python dashboard draws the market depth from that feed.
+
+## How it works
+
+```text
+Trader.cpp ──UDP 12347──► main.cpp ──► OrderBook ──UDP 12346──► Dashboard.py
+```
+
+| Part | Design |
+|---|---|
+| Price levels | `std::map`, best bid and best ask first |
+| Time priority | FIFO `std::list` of orders at each price |
+| Order lookup | `std::unordered_map` from order ID to order |
+| Order memory | Free-list pool, 200,000 slots allocated at startup |
+| Market data | 16-byte packed `TradePacket` over UDP |
+
+The engine prints the time taken by each match call.
+
+## Run it
+
+Needs Windows (the networking uses Winsock), MinGW g++, and Python 3 with `matplotlib`.
+
+```powershell
+g++ -std=c++17 -O3 main.cpp -o engine.exe -lws2_32
+g++ -std=c++17 -O3 Trader.cpp -o trader.exe -lws2_32
+```
+
+Start each of these in its own terminal:
+
+```powershell
+python Dashboard.py
+.\engine.exe
+.\trader.exe
+```
+
+In the trader terminal, enter `price quantity side`, where side is `1` for buy and `0` for sell. For example, `102 50 1` buys 50 at 102.
+
+## Limits
+
+- Cancellation finds the order in constant time on average, but removing it from its price level is linear in the orders at that price. Storing list iterators would fix this. Cancels are not yet available over the network.
+- Orders come from the pool, but price levels, list nodes and map entries still use the heap.
+- Match timing includes sending the UDP packets. There is no benchmark suite yet.
+- The dashboard adds resting orders but does not yet subtract matched volume.
+- `MarketWatcher.cpp` listens on port 12345, while the engine publishes on 12346.
